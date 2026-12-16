@@ -1,0 +1,14 @@
+# 機敏/環境相關檔案，絕對不要 commit
+.env
+data/*.db
+data/*.db-journal
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 編輯器/系統雜項
+.DS_Store
+.vscode/

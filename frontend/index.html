@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DB Ops War Room（展示版）</title>
+<style>
+  :root {
+    --bg: #0a0f1c;
+    --panel: #121a2b;
+    --panel-2: #0e1526;
+    --border: rgba(255,255,255,0.08);
+    --ok: #2bbf6e;
+    --warn: #e3a62c;
+    --crit: #e3473f;
+    --text: #e8edf5;
+    --muted: #8a93a6;
+    --accent: #5dd3ff;
+    --purple: #b58cf0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at top, #10182b, var(--bg));
+    color: var(--text);
+    font-family: "Noto Sans TC", system-ui, sans-serif;
+    padding: 16px;
+  }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 4px;
+  }
+  .title-block h1 { font-size: 1.3rem; margin: 0; }
+  .title-block .sub { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .status-cluster { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.85rem; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 12px; color: var(--muted);
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .pill.offline .dot { background: var(--crit); }
+  .pill.good { color: var(--ok); border-color: rgba(43,191,110,0.4); }
+  .pill.bad { color: var(--crit); border-color: rgba(227,71,63,0.4); }
+  button#refresh-btn {
+    background: var(--accent); color: #06121f; border: none; border-radius: 999px;
+    padding: 6px 16px; font-weight: 700; cursor: pointer; font-size: 0.85rem;
+  }
+  button#refresh-btn:disabled { background: #2a3650; color: var(--muted); cursor: not-allowed; }
+
+  h2.section-title { font-size: 0.8rem; color: var(--muted); font-weight: 500; margin: 20px 0 8px; display: flex; justify-content: space-between; align-items: center; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    background: var(--panel); border-radius: 12px; padding: 14px 16px;
+    border: 1px solid var(--border); border-left: 3px solid var(--ok);
+  }
+  .kpi.warn { border-left-color: var(--warn); }
+  .kpi.crit { border-left-color: var(--crit); }
+  .kpi .label { color: var(--muted); font-size: 0.78rem; }
+  .kpi .value { font-size: 1.9rem; font-weight: 700; margin-top: 2px; }
+  .kpi .sub { color: var(--muted); font-size: 0.75rem; margin-top: 4px; }
+
+  .panel {
+    background: var(--panel); border-radius: 12px; padding: 16px;
+    border: 1px solid var(--border);
+  }
+  .two-col { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  .split-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .two-col, .split-col { grid-template-columns: 1fr; } }
+
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  svg.trend { width: 100%; height: 220px; }
+  .axis-label { fill: var(--muted); font-size: 9px; }
+
+  .ts-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 0.82rem; }
+  .ts-row .name { width: 130px; color: var(--muted); flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ts-row .bar-track { flex: 1; background: var(--panel-2); border-radius: 6px; height: 14px; overflow: hidden; }
+  .ts-row .bar-fill { height: 100%; border-radius: 6px; background: var(--ok); }
+  .ts-row .bar-fill.warn { background: var(--warn); }
+  .ts-row .bar-fill.crit { background: var(--crit); }
+  .ts-row .pct { width: 48px; text-align: right; }
+
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  table.data-table th {
+    text-align: left; color: var(--muted); font-weight: 500; font-size: 0.72rem;
+    padding: 6px 8px; border-bottom: 1px solid var(--border);
+  }
+  table.data-table td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  table.data-table tr:last-child td { border-bottom: none; }
+  .scroll-table { max-height: 260px; overflow-y: auto; }
+  .empty-state { color: var(--ok); text-align: center; padding: 20px 0; font-size: 0.85rem; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
+  .kill-btn {
+    background: var(--panel-2); color: var(--crit); border: 1px solid rgba(227,71,63,0.4);
+    border-radius: 6px; padding: 3px 10px; font-size: 0.75rem; cursor: pointer;
+  }
+  .badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; }
+  .badge.active { background: rgba(227,71,63,0.15); color: var(--crit); }
+  .badge.inactive { background: rgba(138,147,166,0.15); color: var(--muted); }
+  .badge.ok-badge { background: rgba(43,191,110,0.15); color: var(--ok); }
+  .badge.bad-badge { background: rgba(227,71,63,0.15); color: var(--crit); }
+
+  .timeline { display: flex; gap: 3px; height: 26px; align-items: flex-end; }
+  .timeline .tick { flex: 1; background: var(--ok); border-radius: 2px; height: 100%; }
+  .timeline .tick.warn { background: var(--warn); }
+  .timeline .tick.crit { background: var(--crit); }
+
+  footer { color: var(--muted); font-size: 0.72rem; margin-top: 18px; text-align: center; }
+</style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="title-block">
+      <h1>DB Ops War Room — EBS/DB 效能監控戰情室（展示版）</h1>
+      <div class="sub">所有資料皆為模擬產生，不含任何真實企業環境資訊 ・ 每 5 秒自動更新畫面</div>
+    </div>
+    <div class="status-cluster">
+      <span class="pill" id="conn-pill"><span class="dot"></span><span id="conn-text">連線中…</span></span>
+      <span class="pill">最後更新：<span id="last-update">--</span></span>
+      <button id="refresh-btn" onclick="manualRefresh()">立即重整</button>
+    </div>
+  </div>
+
+  <h2 class="section-title">即時關鍵指標</h2>
+  <div class="kpi-grid" id="kpi-grid">
+    <div class="kpi" id="kpi-active">
+      <div class="label">DB Active Sessions</div><div class="value">--</div><div class="sub">總連線：--</div>
+    </div>
+    <div class="kpi" id="kpi-blocking">
+      <div class="label">DB Blocking Locks</div><div class="value">--</div><div class="sub">鎖定交易數</div>
+    </div>
+    <div class="kpi" id="kpi-pending">
+      <div class="label">EBS Pending 排程</div><div class="value">--</div><div class="sub">執行中：--</div>
+    </div>
+    <div class="kpi" id="kpi-longrun">
+      <div class="label">長執行排程 (&gt;10 筆視為偏高)</div><div class="value">--</div><div class="sub">--</div>
+    </div>
+    <div class="kpi" id="kpi-mail">
+      <div class="label">Workflow 待寄信件</div><div class="value">--</div><div class="sub">MAIL 佇列</div>
+    </div>
+    <div class="kpi" id="kpi-users">
+      <div class="label">EBS 線上活躍人數</div><div class="value">--</div><div class="sub">近 30 分鐘</div>
+    </div>
+  </div>
+
+  <h2 class="section-title">
+    <span>Session Lock 鎖定追蹤診斷（元兇 vs 受害者）</span>
+    <span class="pill" id="lock-status-pill">--</span>
+  </h2>
+  <div class="panel scroll-table">
+    <table class="data-table" id="lock-table">
+      <thead>
+        <tr>
+          <th>元兇 SID,Serial#</th><th>元兇 EBS 帳號 / 模組</th><th>元兇狀態</th>
+          <th>被鎖定資料表</th><th>受害者 (SID/Serial#)</th><th>卡住秒數</th>
+          <th>元兇 SQL ID 與語法摘要</th><th>緊急處置</th>
+        </tr>
+      </thead>
+      <tbody id="lock-tbody"></tbody>
+    </table>
+    <div class="empty-state" id="lock-empty" style="display:none;">目前無任何 Session Lock 阻塞（系統正常）</div>
+  </div>
+
+  <h2 class="section-title">即時負載與鎖定趨勢（近 60 次採樣・雙軌時間對齊）</h2>
+  <div class="panel">
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>TRACK 1：DB Active Sessions（警戒 60 / 異常 80）</span>
+    </div>
+    <svg class="trend" id="trend1"></svg>
+    <div class="legend" style="margin-top:12px;">
+      <span><i style="background:var(--purple)"></i>Running 排程</span>
+      <span><i style="background:var(--warn)"></i>Pending 排程</span>
+      <span><i style="background:var(--crit)"></i>Blocking Locks（×10 放大比例尺）</span>
+    </div>
+    <svg class="trend" id="trend2" style="height:160px;"></svg>
+  </div>
+
+  <h2 class="section-title">
+    <span>Tablespace 使用率 (Top 8)</span>
+    <span>紅燈警戒 ≥ 85%</span>
+  </h2>
+  <div class="panel scroll-table" id="ts-list"></div>
+
+  <h2 class="section-title">
+    <span>EBS Concurrent Managers 狀態</span>
+    <span>實際 / 目標程序數</span>
+  </h2>
+  <div class="panel scroll-table">
+    <table class="data-table">
+      <thead><tr><th>Manager 名稱</th><th>實際 / 目標</th><th>狀態</th></tr></thead>
+      <tbody id="mgr-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="split-col" style="margin-top:20px;">
+    <div>
+      <h2 class="section-title"><span>執行超過 15 分鐘之排程</span><span>Top 10</span></h2>
+      <div class="panel scroll-table">
+        <table class="data-table">
+          <thead><tr><th>Request ID</th><th>程式名稱</th><th>已執行(分)</th></tr></thead>
+          <tbody id="longrun-tbody"></tbody>
+        </table>
+        <div class="empty-state" id="longrun-empty" style="display:none;">目前無長執行排程</div>
+      </div>
+    </div>
+    <div>
+      <h2 class="section-title"><span>DB 即時等待事件（非閒置瓶頸）</span><span>Wait Event / Session 數</span></h2>
+      <div class="panel scroll-table">
+        <table class="data-table">
+          <thead><tr><th>Wait Event 名稱</th><th>Session 數</th></tr></thead>
+          <tbody id="wait-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="section-title">狀態時間軸（一眼掃視用，每格一次輪詢）</h2>
+  <div class="panel"><div class="timeline" id="timeline"></div></div>
+
+  <footer>資料來源：合成資料產生器（collector/fake_oracle.py）・ 閾值定義與 backend/diagnose.py 一致</footer>
+
+<script>
+const THRESH = {
+  active_warn: 60, active_crit: 80,
+  blocking_warn: 1, blocking_crit: 5,
+  pending_warn: 20, pending_crit: 50,
+  running_warn: 15,
+  ts_warn: 75, ts_crit: 85,
+};
+
+function levelOf(value, warn, crit) {
+  if (value >= crit) return 'crit';
+  if (value >= warn) return 'warn';
+  return 'ok';
+}
+
+let cooldownUntil = 0;
+
+async function refresh() {
+  let res;
+  try { res = await fetch('/api/dashboard'); } catch (e) { setConnStatus(false); return; }
+  if (!res.ok) { setConnStatus(false); return; }
+  const data = await res.json();
+  if (data.status === 'warming_up') return;
+  setConnStatus(true);
+
+  const snap = data.snapshot;
+  const db = snap.db_summary, ebs = snap.ebs_summary, samples = data.recent_samples;
+
+  document.getElementById('last-update').textContent =
+    new Date(snap.polled_at).toLocaleTimeString('zh-TW', { hour12: false });
+
+  setKpi('kpi-active', db.active_sessions, levelOf(db.active_sessions, THRESH.active_warn, THRESH.active_crit), `總連線：${db.total_user_sessions}`);
+  setKpi('kpi-blocking', db.blocking_sessions, levelOf(db.blocking_sessions, THRESH.blocking_warn, THRESH.blocking_crit), '鎖定交易數');
+  setKpi('kpi-pending', ebs.pending_requests, levelOf(ebs.pending_requests, THRESH.pending_warn, THRESH.pending_crit), `執行中：${ebs.running_requests}`);
+  setKpi('kpi-longrun', ebs.long_running_requests, ebs.long_running_requests > 0 ? 'warn' : 'ok', ebs.long_running_requests > 0 ? '需關注' : '正常');
+  setKpi('kpi-mail', ebs.wf_mail_backlog, 'ok', 'MAIL 佇列');
+  setKpi('kpi-users', ebs.active_users, 'ok', '近 30 分鐘');
+
+  renderTimeline(samples);
+  renderTrend(samples);
+  renderTablespaces(snap.tablespaces || []);
+  renderLockTable(snap.lock_details || []);
+  renderManagers(snap.concurrent_managers || []);
+  renderLongRunning(snap.long_running_list || []);
+  renderWaitEvents(snap.wait_events || []);
+}
+
+function setKpi(id, value, level, subText) {
+  const el = document.getElementById(id);
+  el.className = 'kpi ' + level;
+  el.querySelector('.value').textContent = value;
+  el.querySelector('.sub').textContent = subText;
+}
+
+function setConnStatus(ok) {
+  const pill = document.getElementById('conn-pill');
+  pill.classList.toggle('offline', !ok);
+  document.getElementById('conn-text').textContent = ok ? 'OCI DB 連線正常（模擬）' : '連線中斷';
+}
+
+function renderTimeline(samples) {
+  const el = document.getElementById('timeline'); el.innerHTML = '';
+  samples.slice(-60).forEach(s => {
+    const tick = document.createElement('div');
+    tick.className = 'tick ' + (s.level === 'crit' ? 'crit' : s.level === 'warn' ? 'warn' : '');
+    el.appendChild(tick);
+  });
+}
+
+function drawLine(svg, values, color, max, w, h, padTop, plotH) {
+  const step = w / Math.max(1, values.length - 1);
+  const pts = values.map((v, i) => {
+    const y = padTop + plotH - (v / max) * plotH;
+    return `${i * step},${Math.max(padTop, Math.min(padTop + plotH, y))}`;
+  }).join(' ');
+  const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  poly.setAttribute('points', pts); poly.setAttribute('fill', 'none');
+  poly.setAttribute('stroke', color); poly.setAttribute('stroke-width', '2');
+  svg.appendChild(poly);
+}
+
+function drawTimeAxis(svg, samples, w, h) {
+  const tickEvery = Math.max(1, Math.floor(samples.length / 6));
+  const step = w / Math.max(1, samples.length - 1);
+  samples.forEach((s, i) => {
+    if (i % tickEvery !== 0) return;
+    const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    txt.setAttribute('x', i * step); txt.setAttribute('y', h - 4);
+    txt.setAttribute('class', 'axis-label'); txt.setAttribute('text-anchor', 'middle');
+    txt.textContent = new Date(s.polled_at).toLocaleTimeString('zh-TW', { hour12: false }).slice(0, 5);
+    svg.appendChild(txt);
+  });
+}
+
+function renderTrend(samples) {
+  if (samples.length < 2) return;
+
+  const svg1 = document.getElementById('trend1');
+  const w1 = svg1.clientWidth || 600, h1 = 220, padTop1 = 10, plotH1 = h1 - 30;
+  svg1.setAttribute('viewBox', `0 0 ${w1} ${h1}`); svg1.innerHTML = '';
+  drawLine(svg1, samples.map(s => s.active_sessions), '#5dd3ff', 100, w1, h1, padTop1, plotH1);
+  drawTimeAxis(svg1, samples, w1, h1);
+
+  const svg2 = document.getElementById('trend2');
+  const w2 = svg2.clientWidth || 600, h2 = 160, padTop2 = 10, plotH2 = h2 - 30;
+  svg2.setAttribute('viewBox', `0 0 ${w2} ${h2}`); svg2.innerHTML = '';
+  drawLine(svg2, samples.map(s => s.running_requests), '#b58cf0', 50, w2, h2, padTop2, plotH2);
+  drawLine(svg2, samples.map(s => s.pending_requests), '#e3a62c', 50, w2, h2, padTop2, plotH2);
+  drawLine(svg2, samples.map(s => s.blocking_locks * 10), '#e3473f', 50, w2, h2, padTop2, plotH2);
+  drawTimeAxis(svg2, samples, w2, h2);
+}
+
+function renderTablespaces(list) {
+  const el = document.getElementById('ts-list'); el.innerHTML = '';
+  list.slice(0, 8).forEach(ts => {
+    const level = levelOf(ts.used_pct, THRESH.ts_warn, THRESH.ts_crit);
+    const row = document.createElement('div');
+    row.className = 'ts-row';
+    row.innerHTML = `<div class="name">${ts.name}</div>
+      <div class="bar-track"><div class="bar-fill ${level}" style="width:${Math.min(100, ts.used_pct)}%"></div></div>
+      <div class="pct">${ts.used_pct}%</div>`;
+    el.appendChild(row);
+  });
+}
+
+function renderLockTable(locks) {
+  const tbody = document.getElementById('lock-tbody');
+  const empty = document.getElementById('lock-empty');
+  const pill = document.getElementById('lock-status-pill');
+  tbody.innerHTML = '';
+  if (!locks.length) {
+    empty.style.display = 'block';
+    pill.textContent = '無阻塞'; pill.className = 'pill good';
+    return;
+  }
+  empty.style.display = 'none';
+  pill.textContent = `${locks.length} 筆阻塞中`; pill.className = 'pill bad';
+  locks.forEach(l => {
+    const tr = document.createElement('tr');
+    const badge = l.blocker_status === 'ACTIVE' ? 'active' : 'inactive';
+    tr.innerHTML = `
+      <td class="mono">${l.blocker_sid_serial}</td>
+      <td>${l.blocker_user}<br><span style="color:var(--muted);font-size:0.75rem;">${l.blocker_module}</span></td>
+      <td><span class="badge ${badge}">${l.blocker_status}</span></td>
+      <td class="mono">${l.locked_table}</td>
+      <td class="mono">${l.waiter_sid_serial}</td>
+      <td>${l.wait_seconds}s</td>
+      <td class="mono">${l.sql_id}<br><span style="color:var(--muted);font-size:0.72rem;">${l.sql_snippet}</span></td>
+      <td><button class="kill-btn" onclick="copyKill(this, '${l.kill_command}')">一鍵複製 Kill</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function copyKill(btn, cmd) {
+  navigator.clipboard?.writeText(cmd).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = '已複製！';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }).catch(() => alert('複製失敗，手動複製指令：\n' + cmd));
+}
+
+function renderManagers(mgrs) {
+  const tbody = document.getElementById('mgr-tbody'); tbody.innerHTML = '';
+  mgrs.forEach(m => {
+    const tr = document.createElement('tr');
+    const badge = m.status === '正常' ? 'ok-badge' : 'bad-badge';
+    tr.innerHTML = `<td>${m.name}</td><td>${m.actual} / ${m.target}</td><td><span class="badge ${badge}">${m.status}</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderLongRunning(list) {
+  const tbody = document.getElementById('longrun-tbody');
+  const empty = document.getElementById('longrun-empty');
+  tbody.innerHTML = '';
+  if (!list.length) { empty.style.display = 'block'; return; }
+  empty.style.display = 'none';
+  list.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="mono">${r.request_id}</td><td>${r.program_name}</td><td>${r.running_minutes}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderWaitEvents(events) {
+  const tbody = document.getElementById('wait-tbody'); tbody.innerHTML = '';
+  events.forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${e.event_name}</td><td>${e.session_count}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function manualRefresh() {
+  const btn = document.getElementById('refresh-btn');
+  const now = Date.now();
+  if (now < cooldownUntil) return;
+  refresh();
+  cooldownUntil = now + 15000;
+  btn.disabled = true;
+  let remain = 15;
+  btn.textContent = `冷卻中 ${remain}s`;
+  const t = setInterval(() => {
+    remain -= 1;
+    if (remain <= 0) { clearInterval(t); btn.disabled = false; btn.textContent = '立即重整'; }
+    else { btn.textContent = `冷卻中 ${remain}s`; }
+  }, 1000);
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

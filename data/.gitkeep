@@ -1,0 +1,1 @@
+資料檔會寫在這裡（.gitkeep 讓空資料夾也能進 Git，metrics.db 本身被 .gitignore 排除）
